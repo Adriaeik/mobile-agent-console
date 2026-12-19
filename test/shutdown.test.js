@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { closeRuntime } from "../src/shutdown.js";
 
 test("shutdown closes sockets and their tmux PTYs before the HTTP server", () => {
@@ -20,4 +21,10 @@ test("shutdown closes sockets and their tmux PTYs before the HTTP server", () =>
     ["websocket-server"],
     ["http-server"],
   ]);
+});
+
+test("the user service stops only the console process so named tmux sessions survive", async () => {
+  const unit = await readFile(new URL("../systemd/mobile-agent-console.service", import.meta.url), "utf8");
+  const service = unit.split("[Service]")[1].split(/^\[/m)[0];
+  assert.deepEqual(service.match(/^KillMode=.*$/gm), ["KillMode=process"]);
 });
