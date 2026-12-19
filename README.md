@@ -115,27 +115,6 @@ The script validates the config, installs locked dependencies and a systemd
 user service, then adds a dedicated Tailscale Serve listener. Port 8443 is the
 default; an existing listener is never overwritten.
 
-### Multiple machines
-
-Upgrade each console with `git pull --ff-only` and
-`systemctl --user restart mobile-agent-console.service`, or rerun
-`./scripts/setup.sh`. Reload the dashboard. Each machine checks Tailscale
-status once a minute for untagged devices with the same owner, on HTTPS port
-8443. Previously detected machines remain visible through failed probes.
-
-For tagged devices or hosts missing from discovery, set
-`PEER_CONSOLES=lab=https://lab.example.ts.net:8443,desk=https://desk.example.ts.net:8443`
-in the service environment and restart. Use your own tailnet suffix. Configure
-both directions and trust only consoles allowed to read session metadata.
-The browser needs access to each host through Serve. A failed read, including
-an access denial or an incompatible console, appears as **Offline**.
-
-The header links to each console. Filter machines with the buttons above the
-list. Opening or starting a remote session moves to that console before any
-terminal connection or form submission. Select the machine before entering a
-prompt. The browser stores machine and provider filters and local pinned names
-per origin. Conversation content is never stored there.
-
 If the service must survive logout, enable lingering once:
 
 ```bash
@@ -147,6 +126,58 @@ Configuration stays in `~/.config/mobile-agent-console/env`, outside Git. See
 custom provider configuration. `TMUX_MOUSE=on` is the default because tmux must
 forward mouse-wheel events to fullscreen TUIs. A provider example lives in
 [config/providers.example.json](config/providers.example.json).
+
+## Multiple machines
+
+Open any console to see sessions grouped by machine, with online status,
+session count, CPU, RAM and one-minute load. Select one or more machines or
+**All machines**. The browser remembers your filters per console.
+
+<table>
+  <tr>
+    <th>Desktop</th>
+    <th>Phone</th>
+  </tr>
+  <tr>
+    <td><img src="docs/machine-overview.png" alt="Two online machines with two sessions each and a third machine offline" width="500"></td>
+    <td><img src="docs/machine-overview-phone.png" alt="Phone view with machine filters and sessions grouped by host" width="220"></td>
+  </tr>
+</table>
+
+Use the header menu to switch consoles. **New session** defaults to the current
+machine. To start elsewhere, choose **Machine** and **Continue on selected
+machine** before entering a prompt. **Open terminal** takes you directly to
+the session on its host.
+
+Each console checks Tailscale status for untagged machines with the same owner
+and probes them on HTTPS port 8443. Results are cached for one minute.
+Known consoles stay visible through failed probes.
+
+For tagged or missing peers, set `PEER_CONSOLES` in each host's
+`~/.config/mobile-agent-console/env`. List trusted peers in both directions
+using your tailnet suffix.
+
+```dotenv
+PEER_CONSOLES=lab=https://lab.example.ts.net:8443,desk=https://desk.example.ts.net:8443
+```
+
+The browser reads each host directly through Tailscale Serve. Each host
+authenticates the user independently. Consoles never proxy credentials.
+Only `GET /api/sessions` allows CORS, and only for exact recognized console
+origins. **Offline** can also mean access was denied or a host needs upgrading.
+
+### Upgrade existing hosts
+
+Save work first. Restarting the service can end sessions if it started the
+tmux server. On each host, run these commands from the checkout on `main`.
+
+```bash
+git pull --ff-only
+systemctl --user restart mobile-agent-console.service
+```
+
+If dependencies or service settings changed, run `./scripts/setup.sh` after
+pulling in place of the restart command. Reload the dashboard.
 
 ## Security defaults
 

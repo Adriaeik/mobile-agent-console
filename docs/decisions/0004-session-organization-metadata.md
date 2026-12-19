@@ -25,9 +25,9 @@ new server-side database of projects or conversations.
 - Search in memory across the returned session name, working directory, and
   current command. Sort pinned sessions first, then by last activity, with name
   as a deterministic tie-breaker.
-- Persist only pinned tmux session names and the selected provider filter in
-  browser `localStorage`. Do not persist search queries, paths, commands,
-  terminal output, or conversation content.
+- Store pinned tmux session names, the provider filter and selected machine
+  origins in browser `localStorage`. Do not persist search queries, paths,
+  commands, terminal output or conversation content.
 
 ## Consequences
 
