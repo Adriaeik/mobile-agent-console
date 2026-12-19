@@ -168,16 +168,25 @@ origins. **Offline** can also mean access was denied or a host needs upgrading.
 
 ### Upgrade existing hosts
 
-Save work first. Restarting the service can end sessions if it started the
-tmux server. On each host, run these commands from the checkout on `main`.
+On existing hosts, update and reload the unit **before the next restart**.
+The old `KillMode=mixed` can kill a tmux server started by the console.
+Run these commands from the checkout on `main` on each host.
 
 ```bash
 git pull --ff-only
-systemctl --user restart mobile-agent-console.service
+systemctl --user daemon-reload
+systemctl --user show mobile-agent-console.service -p KillMode
 ```
 
-If dependencies or service settings changed, run `./scripts/setup.sh` after
-pulling in place of the restart command. Reload the dashboard.
+Check for `KillMode=process` before running
+`systemctl --user restart mobile-agent-console.service`. If the old mode
+remains, check `systemctl --user cat mobile-agent-console.service` for a
+stale unit or override and reload after correcting it.
+
+If dependencies changed, run `./scripts/setup.sh` instead of the restart
+command. It also reloads the unit before restarting. Reload the dashboard.
+The same tmux sessions keep their names and continue running even when the
+console stops.
 
 ## Security defaults
 
