@@ -1,3 +1,4 @@
+import { allowDashboard, createDiscovery, machineStats, tailnet } from "./peers.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import http from "node:http";
@@ -24,6 +25,9 @@ const host = process.env.HOST || "127.0.0.1";
 const allowedRoots = parseAllowedRoots(process.env.ALLOWED_ROOTS);
 const providers = await loadProviders();
 const app = express();
+const discover = createDiscovery();
+const suffix = tailnet(process.env);
+const peerSource = suffix ? ` https://*.${suffix}:8443` : "";
 
 app.disable("x-powered-by");
 app.use((req, res, next) => {
@@ -32,13 +36,17 @@ app.use((req, res, next) => {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" + peerSource + "; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
   });
   next();
 });
 app.get("/healthz", (req, res) => {
   if (!isLoopback(req.socket.remoteAddress)) return res.sendStatus(404);
   res.json({ ok: true });
+});
+app.get("/api/config", (_req, res, next) => {
+  res.set("X-Agent-Console", "1");
+  next();
 });
 app.use(authMiddleware);
 app.use(express.json({ limit: "16kb" }));
@@ -60,8 +68,15 @@ app.get("/api/config", (req, res) => {
   });
 });
 
-app.get("/api/sessions", async (_req, res, next) => {
-  try { res.json({ sessions: await listSessions() }); } catch (error) { next(error); }
+app.get("/api/peers", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ peers: await discover() });
+});
+
+app.get("/api/sessions", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  await allowDashboard(req, res, discover);
+  res.json({ sessions: await listSessions(), stats: machineStats() });
 });
 
 app.get("/api/sessions/:id/conversation", async (req, res, next) => {

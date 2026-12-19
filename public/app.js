@@ -5,6 +5,7 @@ import {
   wheelDeltaToPixels,
 } from "./scroll.js";
 import { conversationSignature, shouldFollowConversation } from "./conversation-view.js";
+import { activeMachines, loadMachines, saveMachines, readMachine } from "./machines.js";
 import { readApiResponse, request } from "./api-client.js";
 import { messagePayload, shouldSubmitComposerKey } from "./composer.js";
 import { appendImageReferences, imageFilesFromClipboard } from "./attachments.js";
@@ -33,7 +34,7 @@ import {
 
 const $ = (selector) => document.querySelector(selector);
 const state = {
-  config: null, sessions: [], socket: null, terminal: null, fit: null, active: null,
+  config: null, socket: null, terminal: null, fit: null, active: null,
   copyMode: false, copyModePending: false, copyModeAssumed: false,
   mouseTracking: false, alternateScreen: false,
   scrollInFlight: false, scrollTimer: null, stateRefreshTimer: null,
@@ -297,14 +298,77 @@ function age(timestamp) {
   return `${Math.floor(seconds / 86400)}d`;
 }
 
+const current = { name: location.hostname.split(".")[0], url: location.origin };
+const machines = new Map();
+const selected = loadMachines(localStorage);
+
+function addMachine(host) {
+  const section = document.createElement("section");
+  section.className = "machine";
+  section.innerHTML = '<header><h2></h2><span class="badge"></span></header><p class="muted"></p><div class="session-list"></div>';
+  section.querySelector("h2").textContent = host.name;
+  $("#sessions").append(section);
+  const link = document.createElement("a");
+  link.href = host.url;
+  $("#switcher nav").append(link);
+  const filter = document.createElement("button");
+  filter.textContent = host.name;
+  filter.addEventListener("click", () => {
+    if (!selected.delete(host.url)) selected.add(host.url);
+    saveMachines(localStorage, selected);
+    applyFilter();
+  });
+  $("#machines").append(filter);
+  const option = new Option(host.name, host.url);
+  $("#machine").add(option);
+  Object.assign(host, { section, link, filter, option, sessions: [] });
+  machines.set(host.url, host);
+  renderMachine(host);
+}
+
+function applyFilter() {
+  const visible = activeMachines(selected, machines);
+  const all = visible.size === 0;
+  $("#machines button").setAttribute("aria-pressed", String(all));
+  for (const host of machines.values()) {
+    const active = visible.has(host.url);
+    host.filter.setAttribute("aria-pressed", String(active));
+    host.section.hidden = !all && !active;
+  }
+}
+
+$("#machines button").addEventListener("click", () => {
+  selected.clear();
+  saveMachines(localStorage, selected);
+  applyFilter();
+});
+
 function renderSessions() {
-  const root = $("#sessions");
+  for (const host of machines.values()) renderMachine(host);
+}
+
+function renderMachine(host) {
+  const { section, sessions, stats, online } = host;
+  const count = sessions.length === 1 ? "1 session" : sessions.length + " sessions";
+  const status = online === undefined ? "Checking…" : online ? "Online · " + count : "Offline";
+  host.link.textContent = host.name + " · " + status;
+  const badge = section.querySelector(".badge");
+  badge.textContent = status;
+  badge.classList.toggle("live", Boolean(online));
+  const cpu = stats?.cpuPercent == null ? `${stats?.cpus} CPUs` : `CPU ${stats.cpuPercent}%`;
+  const gib = bytes => (bytes / 2 ** 30).toFixed(1);
+  section.querySelector(".muted").textContent = online && stats
+    ? `${cpu} · RAM ${gib(stats.used)}/${gib(stats.total)} GiB · Load (1m) ${Number(stats.load).toFixed(2)}` : "";
+  const root = section.querySelector(".session-list");
+  const focused = root.contains(document.activeElement) && document.activeElement;
+  const focusKey = focused && focused.closest("article")?.dataset.id;
   root.replaceChildren();
-  if (!state.sessions.length) return root.append($("#empty-template").content.cloneNode(true));
-  const visible = organizeSessions(state.sessions, {
+  if (!online) return;
+  if (!sessions.length) return root.append($("#empty-template").content.cloneNode(true));
+  const visible = organizeSessions(sessions, {
     query: state.sessionQuery,
     provider: state.sessionProvider,
-    pins: state.pins,
+    pins: host === current ? state.pins : new Set(),
   });
   if (!visible.length) {
     const empty = document.createElement("div");
@@ -317,6 +381,7 @@ function renderSessions() {
   for (const session of visible) {
     const card = document.createElement("article");
     card.className = "session-card";
+    card.dataset.id = session.id;
     card.innerHTML = `<div><h2></h2><p class="command"></p><p class="cwd"></p><div class="session-actions"><button class="open">Open terminal</button><button class="kill">End session</button></div></div><div class="session-meta"><button class="pin-session" type="button"></button><span class="badge"></span></div>`;
     card.querySelector("h2").textContent = session.name;
     card.querySelector(".command").textContent = session.command || "unknown";
@@ -326,6 +391,16 @@ function renderSessions() {
     badge.textContent = session.dead ? "exited" : `${providerLabels[session.provider] || "Other"} · ${activity}`;
     badge.classList.toggle("live", !session.dead);
     const pin = card.querySelector(".pin-session");
+    root.append(card);
+    if (focusKey === session.id) card.querySelector("." + focused.classList[0])?.focus({ preventScroll: true });
+    if (host !== current) {
+      pin.remove();
+      card.querySelector(".kill").remove();
+      card.querySelector(".open").addEventListener("click", () => {
+        location.assign(host.url + "/#session=" + encodeURIComponent(session.id));
+      });
+      continue;
+    }
     const pinned = state.pins.has(session.name);
     pin.textContent = pinned ? "★" : "☆";
     pin.classList.toggle("active", pinned);
@@ -338,16 +413,62 @@ function renderSessions() {
     });
     card.querySelector(".open").addEventListener("click", () => openTerminal(session.id, session.name));
     card.querySelector(".kill").addEventListener("click", () => endSession(session.id, session.name));
-    root.append(card);
   }
 }
 
-async function refreshSessions() {
-  try {
-    state.sessions = (await request("/api/sessions")).sessions;
-    renderSessions();
-  } catch (error) { $("#identity").textContent = error.message; }
+async function refreshRemote(host) {
+  if (host.loading) return;
+  host.loading = true;
+  Object.assign(host, await readMachine(host.url));
+  host.loading = false;
+  renderMachine(host);
 }
+
+async function discoverMachines() {
+  const { peers } = await request("/api/peers");
+  for (const host of machines.values()) {
+    if (host === current || peers.some(peer => peer.url === host.url)) continue;
+    for (const element of [host.section, host.link, host.option, host.filter]) element.remove();
+    machines.delete(host.url);
+  }
+  for (const { name, url } of peers) {
+    if (machines.has(url)) continue;
+    const host = { name, url };
+    addMachine(host);
+    refreshRemote(host);
+  }
+  applyFilter();
+  updateDestination();
+}
+
+async function refreshSessions() {
+  for (const host of machines.values()) if (host !== current) refreshRemote(host);
+  try {
+    Object.assign(current, await request("/api/sessions"), { online: true });
+    renderMachine(current);
+  } catch (error) {
+    current.sessions = [];
+    current.online = false;
+    renderMachine(current);
+    $("#identity").textContent = error.message;
+  }
+}
+
+function updateDestination() {
+  const url = $("#machine").value;
+  const remote = url !== current.url;
+  $("#create-form").classList.toggle("hidden", remote);
+  $("#continue-create").classList.toggle("hidden", !remote);
+  $("#continue-create").href = url + "/#new";
+}
+
+function showCreate() {
+  $("#machine").value = current.url;
+  updateDestination();
+  showPage("create-page");
+}
+
+$("#machine").addEventListener("change", updateDestination);
 
 function providerChanged() {
   const provider = state.config.providers.find((item) => item.id === $("#provider").value);
@@ -372,6 +493,7 @@ async function createSession(event) {
   event.preventDefault();
   const error = $("#create-error");
   error.textContent = "";
+  if ($("#machine").value !== current.url) return;
   const submit = event.submitter;
   submit.disabled = true;
   try {
@@ -898,7 +1020,7 @@ function openTerminal(id, name) {
   $("#conversation-search").value = "";
   setConversationMode(false, { focus: false });
   setCopyMode(false);
-  $("#terminal-name").textContent = name;
+  $("#terminal-name").textContent = current.name + " · " + name;
   setAgentStatus(deriveAgentStatus(null, { connected: false }));
   $("#terminal-state").textContent = "Connecting…";
   $("#message").value = loadDraft(sessionStorage, id);
@@ -955,12 +1077,30 @@ async function init() {
   $("#provider").replaceChildren(...options);
   $("#session-provider").value = state.sessionProvider;
   providerChanged();
+  $("#switcher summary").textContent = current.name;
+  addMachine(current);
+  applyFilter();
+  const discover = () => discoverMachines().catch(error => { $("#identity").textContent = error.message; });
+  discover();
   await refreshSessions();
-  setInterval(() => { if (!state.active) refreshSessions(); }, 5000);
+  const target = new URLSearchParams(location.hash.slice(1));
+  const session = current.sessions.find(item => item.id === target.get("session"));
+  if (target.has("new") || target.has("session")) history.replaceState(null, "", location.pathname);
+  if (target.has("new")) showCreate();
+  else if (session) openTerminal(session.id, session.name);
+  else if (target.has("session")) $("#identity").textContent = "Session unavailable on " + current.name;
+  setInterval(() => { if (!state.active && !document.hidden) refreshSessions(); }, 5000);
+  setInterval(() => { if (!state.active && !document.hidden) discover(); }, 60000);
   setInterval(checkDeployment, 60000);
 }
 
 $("#refresh").addEventListener("click", refreshSessions);
+$("#switcher").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    $("#switcher").open = false;
+    $("#switcher summary").focus();
+  }
+});
 $("#session-search").addEventListener("input", (event) => {
   state.sessionQuery = event.currentTarget.value;
   renderSessions();
@@ -971,7 +1111,7 @@ $("#session-provider").addEventListener("change", (event) => {
   renderSessions();
 });
 $("#reload-app").addEventListener("click", () => location.reload());
-$("#new-session").addEventListener("click", () => showPage("create-page"));
+$("#new-session").addEventListener("click", showCreate);
 document.querySelectorAll(".back").forEach((button) => button.addEventListener("click", () => showPage(button.dataset.target)));
 $("#provider").addEventListener("change", providerChanged);
 $("#permission").addEventListener("change", permissionChanged);

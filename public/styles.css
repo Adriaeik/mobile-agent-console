@@ -151,3 +151,25 @@ kbd { border: 1px solid #3c4650; border-bottom-width: 2px; border-radius: 5px; b
   .conversation-message.user { max-width: 94%; }
   .message-copy { padding-inline: 2px; }
 }
+
+#switcher { position: relative; margin: 0 8px 0 auto; min-width: 0; }
+#switcher summary, #machines button { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 12px; min-height: 44px; font-size: .8rem; }
+#switcher summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#switcher nav { position: absolute; z-index: 2; right: 0; top: 48px; width: min(300px, 74vw); background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-height: 60vh; overflow: auto; }
+#switcher a { display: block; padding: 15px; color: var(--text); font-size: .85rem; overflow-wrap: anywhere; }
+#machines { display: flex; flex-wrap: wrap; gap: 6px; }
+#machines button[aria-pressed=true] { color: var(--accent); border-color: #557a2b; background: var(--accent-dark); }
+.machine { margin-top: 24px; }
+.machine header { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.machine h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.machine > p { font-size: .78rem; margin: 7px 0 12px; }
+.machine .empty { padding: 14px; grid-column: 1 / -1; font-size: .8rem; }
+.machine .empty span { display: none; }
+.destination { margin-bottom: 17px; }
+#continue-create { display: grid; place-items: center; text-decoration: none; }
+@media (max-width: 480px) {
+  .topbar .eyebrow { max-width: 125px; line-height: 1.25; }
+  .topbar .icon-button { flex-shrink: 0; }
+  .session-meta { flex-direction: column; align-items: end; }
+  .session-actions { flex-wrap: wrap; }
+}

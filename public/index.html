@@ -21,6 +21,10 @@
         <p class="eyebrow">PRIVATE TAILNET CONSOLE</p>
         <h1>Agents</h1>
       </div>
+      <details id="switcher">
+        <summary></summary>
+        <nav aria-label="Machine consoles"></nav>
+      </details>
       <button id="refresh" class="icon-button" aria-label="Refresh sessions">↻</button>
     </header>
 
@@ -40,7 +44,10 @@
       </select>
     </section>
 
-    <section id="sessions" class="session-list" aria-live="polite"></section>
+    <div id="machines" role="group" aria-label="Filter by machine">
+      <button type="button" aria-pressed="true">All machines</button>
+    </div>
+    <section id="sessions" aria-live="polite"></section>
     <button id="new-session" class="primary floating">＋ New session</button>
   </main>
 
@@ -50,6 +57,10 @@
       <h2 id="create-title">New session</h2>
       <span class="spacer"></span>
     </header>
+    <label class="destination">Machine
+      <select id="machine"></select>
+    </label>
+    <a class="primary hidden" id="continue-create">Continue on selected machine</a>
     <form id="create-form" class="form-card">
       <label>Session name
         <input id="session-name" name="name" required maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,47}" placeholder="api-refactor" autocomplete="off">

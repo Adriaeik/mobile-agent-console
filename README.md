@@ -115,8 +115,26 @@ The script validates the config, installs locked dependencies and a systemd
 user service, then adds a dedicated Tailscale Serve listener. Port 8443 is the
 default; an existing listener is never overwritten.
 
-The dashboard keeps only its provider filter and pinned session names in local
-browser storage. Conversation content is never stored there.
+### Multiple machines
+
+Upgrade each console with `git pull --ff-only` and
+`systemctl --user restart mobile-agent-console.service`, or rerun
+`./scripts/setup.sh`. Reload the dashboard. Each machine checks Tailscale
+status once a minute for untagged devices with the same owner, on HTTPS port
+8443. Previously detected machines remain visible through failed probes.
+
+For tagged devices or hosts missing from discovery, set
+`PEER_CONSOLES=lab=https://lab.example.ts.net:8443,desk=https://desk.example.ts.net:8443`
+in the service environment and restart. Use your own tailnet suffix. Configure
+both directions and trust only consoles allowed to read session metadata.
+The browser needs access to each host through Serve. A failed read, including
+an access denial or an incompatible console, appears as **Offline**.
+
+The header links to each console. Filter machines with the buttons above the
+list. Opening or starting a remote session moves to that console before any
+terminal connection or form submission. Select the machine before entering a
+prompt. The browser stores machine and provider filters and local pinned names
+per origin. Conversation content is never stored there.
 
 If the service must survive logout, enable lingering once:
 
