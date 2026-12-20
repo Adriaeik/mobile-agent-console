@@ -12,7 +12,8 @@ ExecStart=/usr/bin/bash -lc 'exec node src/server.js'
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=10
-KillMode=mixed
+# The tmux server can share this service cgroup and must outlive Node.
+KillMode=process
 UMask=0077
 
 [Install]
